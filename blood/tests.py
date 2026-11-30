@@ -5,7 +5,8 @@ from django.contrib.auth.models import User
 from blood.models import Stock, Patient, Donor
 from blood.forms import (
     DonorUserForm, DonorForm, PatientEmailOTPForm, OTPVerificationForm,
-    PatientPasswordResetForm, DonorForgotPasswordForm
+    PatientPasswordResetForm, DonorForgotPasswordForm,
+    DonorOTPVerificationForm, DonorPasswordResetForm
 )
 
 
@@ -713,7 +714,7 @@ class BloodBankSystemTests(TestCase):
         self.assertTemplateUsed(response, 'blood/donor_forgot_password.html')
 
     def test_donor_forgot_password_post_generates_otp_and_sends_email(self):
-        # POST with registered donor email generates OTP and sends email via Django email backend
+        # Task 1: POST with registered donor email generates random OTP, sends email, and redirects to verify page
         mail.outbox = []
         user = User.objects.create_user(username='donoruser2', email='donor2@example.com', password='Password123!', first_name='Robert')
         Donor.objects.create(
@@ -724,7 +725,7 @@ class BloodBankSystemTests(TestCase):
         response = self.client.post(reverse('donor_forgot_password'), {
             'email': 'donor2@example.com'
         })
-        self.assertEqual(response.status_code, 200)
+        self.assertRedirects(response, reverse('donor_verify_otp'))
 
         # Verify email dispatched
         self.assertEqual(len(mail.outbox), 1)
@@ -738,6 +739,148 @@ class BloodBankSystemTests(TestCase):
         self.assertEqual(len(session_otp), 6)
         self.assertTrue(session_otp.isdigit())
         self.assertIn(session_otp, sent_email.body)
+        self.assertEqual(self.client.session.get('donor_reset_user_id'), user.id)
+        self.assertEqual(self.client.session.get('donor_otp_email'), 'donor2@example.com')
+
+    # =========================================================================
+    # Task 2 (Nov 30): Design OTP verification page for donors
+    # =========================================================================
+    def test_donor_verify_otp_get_without_session_redirects(self):
+        # Direct access without requesting OTP redirects back to donor forgot password page
+        response = self.client.get(reverse('donor_verify_otp'))
+        self.assertRedirects(response, reverse('donor_forgot_password'))
+
+    def test_donor_verify_otp_get_renders_page(self):
+        # GET renders donor OTP verification template when OTP session exists
+        user = User.objects.create_user(username='donorotp1', email='donorotp1@example.com', password='Password123!')
+        Donor.objects.create(user=user, bloodgroup='A+', address='10 Main St', mobile='9876543210')
+
+        import time
+        session = self.client.session
+        session['donor_otp'] = '654321'
+        session['donor_reset_user_id'] = user.id
+        session['donor_otp_email'] = 'donorotp1@example.com'
+        session['donor_otp_timestamp'] = time.time()
+        session.save()
+
+        response = self.client.get(reverse('donor_verify_otp'))
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'blood/donor_verify_otp.html')
+        self.assertContains(response, 'donorotp1@example.com')
+
+    def test_donor_verify_otp_invalid_code_rejected(self):
+        # Incorrect donor OTP is rejected and stays on verification page
+        user = User.objects.create_user(username='donorotp2', email='donorotp2@example.com', password='Password123!')
+        Donor.objects.create(user=user, bloodgroup='O-', address='20 Oak St', mobile='9876543210')
+
+        import time
+        session = self.client.session
+        session['donor_otp'] = '777888'
+        session['donor_reset_user_id'] = user.id
+        session['donor_otp_email'] = 'donorotp2@example.com'
+        session['donor_otp_timestamp'] = time.time()
+        session.save()
+
+        response = self.client.post(reverse('donor_verify_otp'), {'otp': '111222'})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Invalid OTP code')
+        self.assertFalse(self.client.session.get('donor_otp_verified_for_reset', False))
+
+    def test_donor_verify_otp_expired_code_redirects(self):
+        # Expired donor OTP (>600s) is rejected and clears session
+        user = User.objects.create_user(username='donorotp3', email='donorotp3@example.com', password='Password123!')
+        Donor.objects.create(user=user, bloodgroup='B-', address='30 Pine St', mobile='9876543210')
+
+        import time
+        session = self.client.session
+        session['donor_otp'] = '123456'
+        session['donor_reset_user_id'] = user.id
+        session['donor_otp_email'] = 'donorotp3@example.com'
+        session['donor_otp_timestamp'] = time.time() - 700
+        session.save()
+
+        response = self.client.post(reverse('donor_verify_otp'), {'otp': '123456'})
+        self.assertRedirects(response, reverse('donor_forgot_password'))
+        self.assertNotIn('donor_otp', self.client.session)
+
+    def test_donor_verify_otp_success_redirects_to_reset_password(self):
+        # Correct donor OTP marks session verified and redirects to donor password reset form
+        user = User.objects.create_user(username='donorotp4', email='donorotp4@example.com', password='Password123!')
+        Donor.objects.create(user=user, bloodgroup='AB+', address='40 Elm St', mobile='9876543210')
+
+        import time
+        session = self.client.session
+        session['donor_otp'] = '345678'
+        session['donor_reset_user_id'] = user.id
+        session['donor_otp_email'] = 'donorotp4@example.com'
+        session['donor_otp_timestamp'] = time.time()
+        session.save()
+
+        response = self.client.post(reverse('donor_verify_otp'), {'otp': '345678'})
+        self.assertRedirects(response, reverse('donor_reset_password'))
+        self.assertTrue(self.client.session.get('donor_otp_verified_for_reset'))
+        self.assertEqual(self.client.session.get('donor_reset_user_id'), user.id)
+        self.assertNotIn('donor_otp', self.client.session)
+
+    # =========================================================================
+    # Task 3 (Nov 30): Create reset password form shown after correct OTP input
+    # =========================================================================
+    def test_donor_reset_password_unauthorized_redirects(self):
+        # Direct access without verified donor OTP redirects to forgot password page
+        response = self.client.get(reverse('donor_reset_password'))
+        self.assertRedirects(response, reverse('donor_forgot_password'))
+
+    def test_donor_reset_password_get_renders_form_after_otp(self):
+        # Verified donor OTP session renders reset password form template
+        user = User.objects.create_user(username='donorreset1', email='donorreset1@example.com', password='OldPassword123!')
+        session = self.client.session
+        session['donor_otp_verified_for_reset'] = True
+        session['donor_reset_user_id'] = user.id
+        session.save()
+
+        response = self.client.get(reverse('donor_reset_password'))
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'blood/donor_reset_password.html')
+
+    def test_donor_reset_password_mismatched_passwords_rejected(self):
+        # DonorPasswordResetForm rejects non-matching password confirmation
+        user = User.objects.create_user(username='donorreset2', email='donorreset2@example.com', password='OldPassword123!')
+        session = self.client.session
+        session['donor_otp_verified_for_reset'] = True
+        session['donor_reset_user_id'] = user.id
+        session.save()
+
+        response = self.client.post(reverse('donor_reset_password'), {
+            'new_password': 'NewDonorPassword123!',
+            'confirm_password': 'MismatchPassword456!'
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Passwords do not match.')
+
+    def test_donor_reset_password_success_updates_password_and_redirects_to_login(self):
+        # Submitting matching passwords updates donor password securely and redirects to donor login
+        from django.contrib.auth import authenticate
+        user = User.objects.create_user(username='donorreset3', email='donorreset3@example.com', password='OldPassword123!')
+        session = self.client.session
+        session['donor_otp_verified_for_reset'] = True
+        session['donor_reset_user_id'] = user.id
+        session.save()
+
+        response = self.client.post(reverse('donor_reset_password'), {
+            'new_password': 'NewDonorPassword123!',
+            'confirm_password': 'NewDonorPassword123!'
+        })
+        self.assertRedirects(response, reverse('donor_login'))
+
+        # Old password fails, new password authenticates
+        self.assertIsNone(authenticate(username='donorreset3', password='OldPassword123!'))
+        updated_user = authenticate(username='donorreset3', password='NewDonorPassword123!')
+        self.assertIsNotNone(updated_user)
+        self.assertEqual(updated_user.id, user.id)
+
+        # Reset session flags cleared
+        self.assertNotIn('donor_otp_verified_for_reset', self.client.session)
+        self.assertNotIn('donor_reset_user_id', self.client.session)
 
 
 

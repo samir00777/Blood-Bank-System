@@ -14,7 +14,8 @@ from django.db.models import Sum
 from .models import Stock, Patient, Donor, BLOOD_GROUP_CHOICES
 from .forms import (
     StockForm, PatientUserForm, PatientForm, DonorUserForm, DonorForm,
-    PatientEmailOTPForm, OTPVerificationForm, PatientPasswordResetForm, DonorForgotPasswordForm
+    PatientEmailOTPForm, OTPVerificationForm, PatientPasswordResetForm,
+    DonorForgotPasswordForm, DonorOTPVerificationForm, DonorPasswordResetForm
 )
 
 
@@ -622,10 +623,11 @@ def donor_logout_view(request):
 
 def donor_forgot_password(request):
     """
-    Task 3: Build a donor forgot password form for email input.
+    Task 1: Set up random OTP generation and email functionality to donor's email.
     - Captures registered donor email via DonorForgotPasswordForm.
     - Validates that email belongs to an existing donor account.
-    - Generates a random 6-digit OTP and dispatches it via Django's email backend.
+    - Generates a random 6-digit OTP, stores it in session, and sends it via Django's email backend.
+    - Redirects to donor OTP verification page on success.
     """
     if request.user.is_authenticated and is_donor(request.user):
         return redirect('donor_dashboard')
@@ -662,15 +664,10 @@ def donor_forgot_password(request):
                     recipient_list=[email],
                     fail_silently=False,
                 )
-                messages.success(request, f'A password reset OTP has been sent to {email}.')
+                messages.success(request, f'A 6-digit OTP has been sent to {email}. Please verify it below.')
+                return redirect('donor_verify_otp')
             except Exception as e:
                 messages.error(request, f'Unable to send OTP email: {str(e)}')
-
-            return render(request, 'blood/donor_forgot_password.html', {
-                'form': form,
-                'otp_sent': True,
-                'email': email,
-            })
         else:
             messages.error(request, 'Please enter a valid registered donor email address.')
     else:
@@ -679,6 +676,92 @@ def donor_forgot_password(request):
     return render(request, 'blood/donor_forgot_password.html', {
         'form': form,
         'otp_sent': False,
+    })
+
+
+def donor_verify_otp(request):
+    """
+    Task 2: Design OTP verification page for donors.
+    - Validates entered 6-digit OTP against session-stored donor OTP.
+    - Enforces 10-minute expiration window.
+    - Marks OTP verified in session and redirects to donor password reset form.
+    """
+    if request.user.is_authenticated and is_donor(request.user):
+        return redirect('donor_dashboard')
+
+    stored_otp = request.session.get('donor_otp')
+    user_id = request.session.get('donor_reset_user_id')
+    otp_email = request.session.get('donor_otp_email', '')
+
+    if not stored_otp or not user_id:
+        messages.warning(request, 'Please enter your registered donor email to request an OTP code first.')
+        return redirect('donor_forgot_password')
+
+    otp_timestamp = request.session.get('donor_otp_timestamp', 0)
+    if time.time() - otp_timestamp > 600:
+        for key in ('donor_otp', 'donor_reset_user_id', 'donor_otp_email', 'donor_otp_timestamp'):
+            request.session.pop(key, None)
+        messages.error(request, 'Your OTP has expired. Please request a new verification code.')
+        return redirect('donor_forgot_password')
+
+    if request.method == 'POST':
+        form = DonorOTPVerificationForm(request.POST)
+        if form.is_valid():
+            entered_otp = form.cleaned_data['otp']
+            if entered_otp == stored_otp:
+                request.session['donor_otp_verified_for_reset'] = True
+                request.session.pop('donor_otp', None)
+                request.session.pop('donor_otp_timestamp', None)
+
+                messages.success(request, 'OTP verified successfully! Please enter your new password below.')
+                return redirect('donor_reset_password')
+            else:
+                messages.error(request, 'Invalid OTP code. Please enter the correct 6-digit code sent to your email.')
+        else:
+            messages.error(request, 'Please enter a valid 6-digit OTP code.')
+    else:
+        form = DonorOTPVerificationForm()
+
+    return render(request, 'blood/donor_verify_otp.html', {
+        'form': form,
+        'email': otp_email,
+    })
+
+
+def donor_reset_password(request):
+    """
+    Task 3: Create reset password form shown after correct OTP input.
+    - Restricts access until donor OTP has been verified in session.
+    - Validates new password and confirmation via DonorPasswordResetForm.
+    - Updates donor password securely using set_password() and redirects to donor_login.
+    """
+    if not request.session.get('donor_otp_verified_for_reset') or not request.session.get('donor_reset_user_id'):
+        messages.warning(request, 'Please verify your OTP code before resetting your password.')
+        return redirect('donor_forgot_password')
+
+    user_id = request.session.get('donor_reset_user_id')
+    user = get_object_or_404(User, id=user_id)
+
+    if request.method == 'POST':
+        form = DonorPasswordResetForm(request.POST)
+        if form.is_valid():
+            new_password = form.cleaned_data['new_password']
+            user.set_password(new_password)
+            user.save()
+
+            for key in ('donor_otp_verified_for_reset', 'donor_reset_user_id', 'donor_otp_email'):
+                request.session.pop(key, None)
+
+            messages.success(request, f'Password successfully updated for {user.username}! Please log in with your new password.')
+            return redirect('donor_login')
+        else:
+            messages.error(request, 'Please correct the errors in the password form.')
+    else:
+        form = DonorPasswordResetForm()
+
+    return render(request, 'blood/donor_reset_password.html', {
+        'form': form,
+        'donor_user': user,
     })
 
 

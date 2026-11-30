@@ -33,6 +33,8 @@ urlpatterns = [
     path('donor-logout/', views.donor_logout_view, name='donor_logout'),
     path('donor-dashboard/', views.donor_dashboard, name='donor_dashboard'),
     path('donor/forgot-password/', views.donor_forgot_password, name='donor_forgot_password'),
+    path('donor/verify-otp/', views.donor_verify_otp, name='donor_verify_otp'),
+    path('donor/reset-password/', views.donor_reset_password, name='donor_reset_password'),
     
     path('logout/', views.logout_view, name='logout'),
 ]

@@ -316,4 +316,18 @@ class DonorForgotPasswordForm(forms.Form):
         return email
 
 
+class DonorOTPVerificationForm(OTPVerificationForm):
+    """
+    Task 2: Verification form for donors entering the 6-digit OTP code.
+    """
+    pass
+
+
+class DonorPasswordResetForm(PatientPasswordResetForm):
+    """
+    Task 3: Create reset password form shown after correct donor OTP input.
+    """
+    pass
+
+
 
