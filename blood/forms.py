@@ -1,7 +1,9 @@
 import re
 from django import forms
 from django.contrib.auth.models import User
-from .models import Stock, Patient, Donor, BLOOD_GROUP_CHOICES
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
+from .models import Stock, Patient, Donor, BloodRequest, BLOOD_GROUP_CHOICES
 
 
 class StockForm(forms.ModelForm):
@@ -325,9 +327,76 @@ class DonorOTPVerificationForm(OTPVerificationForm):
 
 class DonorPasswordResetForm(PatientPasswordResetForm):
     """
-    Task 3: Create reset password form shown after correct donor OTP input.
+    Task 1: Secure password reset form for donors with password strength validation.
     """
-    pass
+    def clean(self):
+        cleaned_data = super().clean()
+        new_password = cleaned_data.get('new_password')
+        if new_password:
+            try:
+                validate_password(new_password)
+            except DjangoValidationError as exc:
+                self.add_error('new_password', exc)
+        return cleaned_data
+
+
+class BloodRequestForm(forms.ModelForm):
+    """
+    Task 2: Form for patients to request blood (fields: age, bloodgroup, reason, unit).
+    """
+    class Meta:
+        model = BloodRequest
+        fields = ['age', 'bloodgroup', 'reason', 'unit']
+        widgets = {
+            'age': forms.NumberInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'Enter patient age (1-120)',
+                'min': '1',
+                'max': '120',
+                'required': 'required',
+            }),
+            'bloodgroup': forms.Select(attrs={
+                'class': 'form-select',
+                'required': 'required',
+            }),
+            'reason': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 3,
+                'placeholder': 'Specify the medical reason for requesting blood...',
+                'required': 'required',
+            }),
+            'unit': forms.NumberInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'Number of units required (e.g. 2)',
+                'min': '1',
+                'max': '50',
+                'required': 'required',
+            }),
+        }
+        labels = {
+            'age': 'Patient Age',
+            'bloodgroup': 'Required Blood Group',
+            'reason': 'Reason / Medical Purpose',
+            'unit': 'Units Required',
+        }
+
+    def clean_age(self):
+        age = self.cleaned_data.get('age')
+        if age is None or age < 1 or age > 120:
+            raise forms.ValidationError('Please enter a valid age between 1 and 120.')
+        return age
+
+    def clean_reason(self):
+        reason = self.cleaned_data.get('reason', '').strip()
+        if len(reason) < 3:
+            raise forms.ValidationError('Please provide a valid reason (at least 3 characters).')
+        return reason
+
+    def clean_unit(self):
+        unit = self.cleaned_data.get('unit')
+        if unit is None or unit < 1 or unit > 50:
+            raise forms.ValidationError('Please request between 1 and 50 units of blood.')
+        return unit
 
 
 

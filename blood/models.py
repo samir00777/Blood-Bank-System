@@ -84,3 +84,35 @@ class Donor(models.Model):
     def __str__(self):
         return f"{self.get_name} ({self.bloodgroup})"
 
+
+class BloodRequest(models.Model):
+    """
+    Task 2: BloodRequest model capturing patient blood requests
+    (fields: age, bloodgroup, reason, unit).
+    """
+    STATUS_CHOICES = [
+        ('Pending', 'Pending'),
+        ('Approved', 'Approved'),
+        ('Rejected', 'Rejected'),
+    ]
+
+    patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name='blood_requests', null=True, blank=True)
+    age = models.PositiveIntegerField()
+    bloodgroup = models.CharField(max_length=10, choices=BLOOD_GROUP_CHOICES)
+    reason = models.CharField(max_length=500)
+    unit = models.PositiveIntegerField(default=1)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='Pending')
+    requested_at = models.DateTimeField(auto_now_add=True)
+
+    objects = models.Manager()
+
+    class Meta:
+        ordering = ['-requested_at']
+        verbose_name = 'Blood Request'
+        verbose_name_plural = 'Blood Requests'
+
+    def __str__(self):
+        requester = self.patient.get_name if self.patient else 'Patient'
+        return f"{requester} - {self.bloodgroup} ({self.unit} Units) [{self.status}]"
+
+

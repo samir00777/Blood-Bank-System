@@ -2,11 +2,11 @@ from django.test import TestCase, Client
 from django.urls import reverse
 from django.core import mail
 from django.contrib.auth.models import User
-from blood.models import Stock, Patient, Donor
+from blood.models import Stock, Patient, Donor, BloodRequest
 from blood.forms import (
     DonorUserForm, DonorForm, PatientEmailOTPForm, OTPVerificationForm,
     PatientPasswordResetForm, DonorForgotPasswordForm,
-    DonorOTPVerificationForm, DonorPasswordResetForm
+    DonorOTPVerificationForm, DonorPasswordResetForm, BloodRequestForm
 )
 
 
@@ -881,6 +881,158 @@ class BloodBankSystemTests(TestCase):
         # Reset session flags cleared
         self.assertNotIn('donor_otp_verified_for_reset', self.client.session)
         self.assertNotIn('donor_reset_user_id', self.client.session)
+
+    # =========================================================================
+    # Task 1 (Dec 01): Complete logic for securely updating donor's password
+    # =========================================================================
+    def test_donor_reset_password_rejects_weak_common_password(self):
+        # Enforce Django password strength validation on donor password reset
+        from django.contrib.auth import authenticate
+        user = User.objects.create_user(username='donorsec1', email='donorsec1@example.com', password='OldPassword123!')
+        Donor.objects.create(user=user, bloodgroup='O+', address='100 Sec Ln', mobile='9876543210')
+
+        session = self.client.session
+        session['donor_otp_verified_for_reset'] = True
+        session['donor_reset_user_id'] = user.id
+        session.save()
+
+        response = self.client.post(reverse('donor_reset_password'), {
+            'new_password': 'password',
+            'confirm_password': 'password'
+        })
+        self.assertEqual(response.status_code, 200)
+        # Old password must remain active because update was rejected
+        self.assertIsNotNone(authenticate(username='donorsec1', password='OldPassword123!'))
+        self.assertIsNone(authenticate(username='donorsec1', password='password'))
+
+    def test_donor_reset_password_blocks_patient_account_misuse(self):
+        # Patient account cannot hijack donor password reset endpoint
+        patient_user = User.objects.create_user(username='pat_only', email='patonly@example.com', password='OldPassword123!')
+        Patient.objects.create(
+            user=patient_user, age=30, bloodgroup='A+', disease='None',
+            doctorname='Dr. Strange', mobile='9876543210', address='1 Bleeker St'
+        )
+        session = self.client.session
+        session['donor_otp_verified_for_reset'] = True
+        session['donor_reset_user_id'] = patient_user.id
+        session.save()
+
+        response = self.client.post(reverse('donor_reset_password'), {
+            'new_password': 'HijackPassword123!',
+            'confirm_password': 'HijackPassword123!'
+        })
+        self.assertRedirects(response, reverse('donor_forgot_password'))
+        self.assertNotIn('donor_otp_verified_for_reset', self.client.session)
+
+    # =========================================================================
+    # Task 2 (Dec 01): Create a form for patients to request blood (age, bloodgroup, reason, unit)
+    # =========================================================================
+    def test_blood_request_form_fields_and_valid_submission(self):
+        # Verify exact required fields and valid validation
+        form = BloodRequestForm()
+        self.assertEqual(list(form.fields.keys()), ['age', 'bloodgroup', 'reason', 'unit'])
+
+        valid_form = BloodRequestForm(data={
+            'age': 34,
+            'bloodgroup': 'B+',
+            'reason': 'Scheduled cardiac surgery',
+            'unit': 3,
+        })
+        self.assertTrue(valid_form.is_valid())
+
+    def test_blood_request_form_invalid_values(self):
+        # Invalid age, short reason, and excessive/zero unit counts fail validation
+        invalid_form = BloodRequestForm(data={
+            'age': 0,
+            'bloodgroup': 'O+',
+            'reason': 'ab',
+            'unit': 100,
+        })
+        self.assertFalse(invalid_form.is_valid())
+        self.assertIn('age', invalid_form.errors)
+        self.assertIn('reason', invalid_form.errors)
+        self.assertIn('unit', invalid_form.errors)
+
+    # =========================================================================
+    # Task 3 (Dec 01): Display the request form only to logged-in patients
+    # =========================================================================
+    def test_patient_make_request_anonymous_user_redirects_to_login(self):
+        # Anonymous visitors cannot view blood request form and redirect to patient login
+        url = reverse('patient_make_request')
+        response = self.client.get(url)
+        self.assertRedirects(response, f"{reverse('patient_login')}?next={url}")
+
+    def test_patient_make_request_non_patient_users_blocked(self):
+        # Logged-in donor is blocked from patient blood request form
+        donor_user = User.objects.create_user(username='reqdonor', email='reqdonor@example.com', password='Password123!')
+        Donor.objects.create(user=donor_user, bloodgroup='A-', address='12 Donor Way', mobile='9876543210')
+        self.client.login(username='reqdonor', password='Password123!')
+        response = self.client.get(reverse('patient_make_request'))
+        self.assertRedirects(response, reverse('donor_dashboard'))
+
+        # Logged-in admin is redirected away from patient blood request form
+        self.client.login(username='admin_test', password='testpassword123')
+        response_admin = self.client.get(reverse('patient_make_request'))
+        self.assertRedirects(response_admin, reverse('stock_list'))
+
+        # Logged-in regular user without patient role/profile is redirected home
+        self.client.login(username='regular_test', password='testpassword123')
+        response_regular = self.client.get(reverse('patient_make_request'))
+        self.assertRedirects(response_regular, reverse('home'))
+
+    def test_patient_make_request_logged_in_patient_displays_and_saves_request(self):
+        # Authenticated patient sees the blood request form and can submit a blood request
+        pat_user = User.objects.create_user(username='reqpatient', email='reqpat@example.com', password='Password123!', first_name='Maya')
+        patient = Patient.objects.create(
+            user=pat_user, age=28, bloodgroup='O+', disease='Anemia',
+            doctorname='Dr. Strange', mobile='9876543210', address='55 Care Rd'
+        )
+        self.client.login(username='reqpatient', password='Password123!')
+
+        # GET displays form pre-populated for patient
+        get_resp = self.client.get(reverse('patient_make_request'))
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertTemplateUsed(get_resp, 'blood/patient_make_request.html')
+        self.assertContains(get_resp, 'Blood Request Form')
+
+        # POST saves BloodRequest linked to patient
+        post_resp = self.client.post(reverse('patient_make_request'), {
+            'age': 28,
+            'bloodgroup': 'O+',
+            'reason': 'Emergency transfusion needed',
+            'unit': 2,
+        })
+        self.assertRedirects(post_resp, reverse('patient_make_request'))
+
+        saved_req = BloodRequest.objects.filter(patient=patient).first()
+        self.assertIsNotNone(saved_req)
+        self.assertEqual(saved_req.age, 28)
+        self.assertEqual(saved_req.bloodgroup, 'O+')
+        self.assertEqual(saved_req.reason, 'Emergency transfusion needed')
+        self.assertEqual(saved_req.unit, 2)
+        self.assertEqual(saved_req.status, 'Pending')
+
+    def test_navbar_displays_request_blood_only_to_logged_in_patients(self):
+        # Anonymous user should NOT see patient blood request link in navbar
+        anon_resp = self.client.get(reverse('home'))
+        self.assertNotContains(anon_resp, reverse('patient_make_request'))
+
+        # Donor user should NOT see patient blood request link in navbar
+        donor_user = User.objects.create_user(username='navdonor', email='navdonor@example.com', password='Password123!')
+        Donor.objects.create(user=donor_user, bloodgroup='AB+', address='1 Way', mobile='9876543210')
+        self.client.login(username='navdonor', password='Password123!')
+        donor_resp = self.client.get(reverse('home'))
+        self.assertNotContains(donor_resp, reverse('patient_make_request'))
+
+        # Logged-in patient SHOULD see Request Blood link in navbar
+        pat_user = User.objects.create_user(username='navpatient', email='navpat@example.com', password='Password123!')
+        Patient.objects.create(
+            user=pat_user, age=40, bloodgroup='B-', disease='Surgery',
+            doctorname='Dr. Who', mobile='9876543210', address='2 Way'
+        )
+        self.client.login(username='navpatient', password='Password123!')
+        pat_resp = self.client.get(reverse('home'))
+        self.assertContains(pat_resp, reverse('patient_make_request'))
 
 
 

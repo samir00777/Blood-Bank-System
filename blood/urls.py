@@ -22,6 +22,7 @@ urlpatterns = [
     path('patient-login/', views.patient_login_view, name='patient_login'),
     path('patient-logout/', views.patient_logout_view, name='patient_logout'),
     path('patient-dashboard/', views.patient_dashboard, name='patient_dashboard'),
+    path('patient/request-blood/', views.patient_make_request, name='patient_make_request'),
     
     # Patient Email OTP Authentication & Password Reset (Tasks 1, 2, 3)
     path('patient/request-otp/', views.patient_request_otp, name='patient_request_otp'),

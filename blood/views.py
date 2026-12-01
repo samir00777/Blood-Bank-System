@@ -8,14 +8,17 @@ from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.models import User, Group
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Sum
 
-from .models import Stock, Patient, Donor, BLOOD_GROUP_CHOICES
+from .models import Stock, Patient, Donor, BloodRequest, BLOOD_GROUP_CHOICES
 from .forms import (
     StockForm, PatientUserForm, PatientForm, DonorUserForm, DonorForm,
     PatientEmailOTPForm, OTPVerificationForm, PatientPasswordResetForm,
-    DonorForgotPasswordForm, DonorOTPVerificationForm, DonorPasswordResetForm
+    DonorForgotPasswordForm, DonorOTPVerificationForm, DonorPasswordResetForm,
+    BloodRequestForm
 )
 
 
@@ -548,6 +551,7 @@ def patient_dashboard(request):
     matching_stock = Stock.objects.filter(bloodgroup=patient.bloodgroup).first()
     compatible_groups = compatibility_map.get(patient.bloodgroup, [])
     total_stock = Stock.objects.aggregate(Sum('unit'))['unit__sum'] or 0
+    patient_requests = patient.blood_requests.all()[:5]
 
     context = {
         'patient': patient,
@@ -555,9 +559,57 @@ def patient_dashboard(request):
         'matching_stock': matching_stock,
         'compatible_groups': compatible_groups,
         'total_stock': total_stock,
+        'patient_requests': patient_requests,
         'session_role': request.session.get('role', 'patient'),
     }
     return render(request, 'blood/patient_dashboard.html', context)
+
+
+@login_required(login_url='patient_login')
+def patient_make_request(request):
+    """
+    Task 2 & 3:
+    - Task 2: Form for patients to request blood (fields: age, bloodgroup, reason, unit).
+    - Task 3: Display the request form only to logged-in patients.
+    """
+    if not is_patient(request.user):
+        messages.error(request, 'Access denied. Only logged-in patients can request blood.')
+        if is_admin(request.user):
+            return redirect('stock_list')
+        elif is_donor(request.user):
+            return redirect('donor_dashboard')
+        return redirect('home')
+
+    patient = getattr(request.user, 'patient_profile', None)
+    if not patient:
+        messages.warning(request, 'Patient profile details not found. Please complete your registration.')
+        return redirect('patient_register')
+
+    if request.method == 'POST':
+        form = BloodRequestForm(request.POST)
+        if form.is_valid():
+            blood_request = form.save(commit=False)
+            blood_request.patient = patient
+            blood_request.save()
+            messages.success(
+                request,
+                f'Your blood request for {blood_request.unit} unit(s) of {blood_request.bloodgroup} has been submitted successfully.'
+            )
+            return redirect('patient_make_request')
+        else:
+            messages.error(request, 'Please correct the errors in the blood request form.')
+    else:
+        form = BloodRequestForm(initial={
+            'age': patient.age,
+            'bloodgroup': patient.bloodgroup,
+        })
+
+    patient_requests = patient.blood_requests.all()
+    return render(request, 'blood/patient_make_request.html', {
+        'form': form,
+        'patient': patient,
+        'patient_requests': patient_requests,
+    })
 
 
 # ==========================================
@@ -730,10 +782,11 @@ def donor_verify_otp(request):
 
 def donor_reset_password(request):
     """
-    Task 3: Create reset password form shown after correct OTP input.
-    - Restricts access until donor OTP has been verified in session.
-    - Validates new password and confirmation via DonorPasswordResetForm.
-    - Updates donor password securely using set_password() and redirects to donor_login.
+    Task 1: Complete logic for securely updating donor's password.
+    - Enforces verified donor OTP session state.
+    - Validates donor ownership and Django password strength validators.
+    - Atomically hashes and saves the new password with set_password(update_fields=['password']).
+    - Clears reset session state and cycles session key against session fixation.
     """
     if not request.session.get('donor_otp_verified_for_reset') or not request.session.get('donor_reset_user_id'):
         messages.warning(request, 'Please verify your OTP code before resetting your password.')
@@ -742,18 +795,33 @@ def donor_reset_password(request):
     user_id = request.session.get('donor_reset_user_id')
     user = get_object_or_404(User, id=user_id)
 
+    # Prevent non-donor patient/admin accounts from resetting via donor flow
+    if hasattr(user, 'patient_profile') and not is_donor(user):
+        for key in ('donor_otp_verified_for_reset', 'donor_reset_user_id', 'donor_otp_email'):
+            request.session.pop(key, None)
+        messages.error(request, 'Invalid account type for donor password reset.')
+        return redirect('donor_forgot_password')
+
     if request.method == 'POST':
         form = DonorPasswordResetForm(request.POST)
         if form.is_valid():
             new_password = form.cleaned_data['new_password']
-            user.set_password(new_password)
-            user.save()
+            try:
+                validate_password(new_password, user=user)
+            except DjangoValidationError as exc:
+                form.add_error('new_password', exc)
+                messages.error(request, 'Please choose a stronger password.')
+            else:
+                with transaction.atomic():
+                    user.set_password(new_password)
+                    user.save(update_fields=['password'])
 
-            for key in ('donor_otp_verified_for_reset', 'donor_reset_user_id', 'donor_otp_email'):
-                request.session.pop(key, None)
+                for key in ('donor_otp_verified_for_reset', 'donor_reset_user_id', 'donor_otp_email'):
+                    request.session.pop(key, None)
+                request.session.cycle_key()
 
-            messages.success(request, f'Password successfully updated for {user.username}! Please log in with your new password.')
-            return redirect('donor_login')
+                messages.success(request, f'Password successfully updated for {user.username}! Please log in with your new password.')
+                return redirect('donor_login')
         else:
             messages.error(request, 'Please correct the errors in the password form.')
     else:

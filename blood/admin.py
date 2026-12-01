@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Stock, Patient, Donor
+from .models import Stock, Patient, Donor, BloodRequest
 
 
 @admin.register(Stock)
@@ -21,4 +21,11 @@ class DonorAdmin(admin.ModelAdmin):
     list_display = ('get_name', 'bloodgroup', 'mobile', 'address')
     list_filter = ('bloodgroup',)
     search_fields = ('user__username', 'user__first_name', 'user__last_name', 'mobile')
+
+
+@admin.register(BloodRequest)
+class BloodRequestAdmin(admin.ModelAdmin):
+    list_display = ('patient', 'bloodgroup', 'unit', 'age', 'status', 'requested_at')
+    list_filter = ('bloodgroup', 'status')
+    search_fields = ('patient__user__username', 'patient__user__first_name', 'reason')
 
