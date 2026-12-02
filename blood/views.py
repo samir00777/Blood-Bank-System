@@ -358,7 +358,7 @@ def patient_logout_view(request):
 
 
 # ==========================================
-# Patient Email OTP Authentication Views (Tasks 1, 2 & 3)
+# Patient Email OTP Authentication Views 
 # ==========================================
 def patient_request_otp(request):
     """
@@ -590,12 +590,13 @@ def patient_make_request(request):
         if form.is_valid():
             blood_request = form.save(commit=False)
             blood_request.patient = patient
+            blood_request.status = 'Pending'
             blood_request.save()
             messages.success(
                 request,
-                f'Your blood request for {blood_request.unit} unit(s) of {blood_request.bloodgroup} has been submitted successfully.'
+                f'Your blood request for {blood_request.unit} unit(s) of {blood_request.bloodgroup} has been submitted successfully with Pending status.'
             )
-            return redirect('patient_make_request')
+            return redirect('patient_request_confirmation', pk=blood_request.pk)
         else:
             messages.error(request, 'Please correct the errors in the blood request form.')
     else:
@@ -612,8 +613,35 @@ def patient_make_request(request):
     })
 
 
+@login_required(login_url='patient_login')
+def patient_request_confirmation(request, pk):
+    """
+    Task 3: Confirmation page shown after patient submits a blood request.
+    - Displays submitted blood request details, default 'Pending' status, and confirmation feedback.
+    - Restricted to the logged-in patient who owns the request.
+    """
+    if not is_patient(request.user):
+        messages.error(request, 'Access denied. Only logged-in patients can view request confirmations.')
+        if is_admin(request.user):
+            return redirect('stock_list')
+        elif is_donor(request.user):
+            return redirect('donor_dashboard')
+        return redirect('home')
+
+    patient = getattr(request.user, 'patient_profile', None)
+    if not patient:
+        messages.warning(request, 'Patient profile details not found. Please complete your registration.')
+        return redirect('patient_register')
+
+    blood_request = get_object_or_404(BloodRequest, pk=pk, patient=patient)
+    return render(request, 'blood/patient_request_confirmation.html', {
+        'patient': patient,
+        'blood_request': blood_request,
+    })
+
+
 # ==========================================
-# Donor Authentication & Dashboard Views (Tasks 1, 2 & 3)
+# Donor Authentication & Dashboard Views 
 # ==========================================
 def donor_login_view(request):
     """

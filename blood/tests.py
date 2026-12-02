@@ -995,22 +995,103 @@ class BloodBankSystemTests(TestCase):
         self.assertTemplateUsed(get_resp, 'blood/patient_make_request.html')
         self.assertContains(get_resp, 'Blood Request Form')
 
-        # POST saves BloodRequest linked to patient
+        # POST saves BloodRequest linked to patient and redirects to confirmation page
         post_resp = self.client.post(reverse('patient_make_request'), {
             'age': 28,
             'bloodgroup': 'O+',
             'reason': 'Emergency transfusion needed',
             'unit': 2,
         })
-        self.assertRedirects(post_resp, reverse('patient_make_request'))
 
         saved_req = BloodRequest.objects.filter(patient=patient).first()
         self.assertIsNotNone(saved_req)
+        self.assertEqual(saved_req.patient, patient)
         self.assertEqual(saved_req.age, 28)
         self.assertEqual(saved_req.bloodgroup, 'O+')
         self.assertEqual(saved_req.reason, 'Emergency transfusion needed')
         self.assertEqual(saved_req.unit, 2)
         self.assertEqual(saved_req.status, 'Pending')
+
+        self.assertRedirects(
+            post_resp,
+            reverse('patient_request_confirmation', kwargs={'pk': saved_req.pk})
+        )
+
+    # =========================================================================
+    # Tasks 1-3 (Dec 02): Link submission to patient, default 'Pending', confirmation redirect
+    # =========================================================================
+    def test_blood_request_default_status_is_pending(self):
+        # Task 2: New BloodRequest defaults to 'Pending' status
+        pat_user = User.objects.create_user(username='pendingpat', email='pending@example.com', password='Password123!')
+        patient = Patient.objects.create(
+            user=pat_user, age=31, bloodgroup='A+', disease='Checkup',
+            doctorname='Dr. House', mobile='9876543210', address='10 Care Ave'
+        )
+        req = BloodRequest.objects.create(
+            patient=patient, age=31, bloodgroup='A+', reason='Pre-op prep', unit=1
+        )
+        self.assertEqual(req.status, 'Pending')
+        self.assertEqual(req.patient, patient)
+
+    def test_patient_request_confirmation_displays_success_message_and_details(self):
+        # Task 3: Follow redirect shows success message and confirmation template with request details
+        pat_user = User.objects.create_user(username='confpat', email='confpat@example.com', password='Password123!', first_name='Nina')
+        patient = Patient.objects.create(
+            user=pat_user, age=26, bloodgroup='AB+', disease='Trauma',
+            doctorname='Dr. Grey', mobile='9876543210', address='99 Mercy Way'
+        )
+        self.client.login(username='confpat', password='Password123!')
+
+        response = self.client.post(
+            reverse('patient_make_request'),
+            {
+                'age': 26,
+                'bloodgroup': 'AB+',
+                'reason': 'Urgent surgery reserve',
+                'unit': 3,
+            },
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'blood/patient_request_confirmation.html')
+        self.assertContains(response, 'submitted successfully')
+        self.assertContains(response, 'Blood Request Submitted!')
+        self.assertContains(response, 'Urgent surgery reserve')
+        self.assertContains(response, 'Pending')
+
+    def test_patient_request_confirmation_blocks_other_patients_and_non_patients(self):
+        # Security: Confirmation page only accessible to the owning logged-in patient
+        owner_user = User.objects.create_user(username='ownerpat', email='owner@example.com', password='Password123!')
+        owner_patient = Patient.objects.create(
+            user=owner_user, age=45, bloodgroup='O-', disease='Surgery',
+            doctorname='Dr. Watson', mobile='9876543210', address='1 Baker St'
+        )
+        blood_req = BloodRequest.objects.create(
+            patient=owner_patient, age=45, bloodgroup='O-', reason='Hip surgery', unit=2
+        )
+
+        other_user = User.objects.create_user(username='otherpat', email='other@example.com', password='Password123!')
+        Patient.objects.create(
+            user=other_user, age=50, bloodgroup='B+', disease='Checkup',
+            doctorname='Dr. Watson', mobile='9876543211', address='2 Baker St'
+        )
+        conf_url = reverse('patient_request_confirmation', kwargs={'pk': blood_req.pk})
+
+        # Anonymous user redirected to patient_login
+        anon_resp = self.client.get(conf_url)
+        self.assertRedirects(anon_resp, f"{reverse('patient_login')}?next={conf_url}")
+
+        # Different patient gets 404 (cannot view another patient's request)
+        self.client.login(username='otherpat', password='Password123!')
+        other_resp = self.client.get(conf_url)
+        self.assertEqual(other_resp.status_code, 404)
+
+        # Non-patient donor is blocked and redirected to donor_dashboard
+        donor_user = User.objects.create_user(username='confdonor', email='confdonor@example.com', password='Password123!')
+        Donor.objects.create(user=donor_user, bloodgroup='A+', address='5 Main St', mobile='9876543212')
+        self.client.login(username='confdonor', password='Password123!')
+        donor_resp = self.client.get(conf_url)
+        self.assertRedirects(donor_resp, reverse('donor_dashboard'))
 
     def test_navbar_displays_request_blood_only_to_logged_in_patients(self):
         # Anonymous user should NOT see patient blood request link in navbar
