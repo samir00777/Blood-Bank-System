@@ -1,0 +1,124 @@
+{% extends 'base.html' %}
+
+{% block title %}My Blood Requests - Blood Bank System{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-11">
+        <!-- Header Banner -->
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-3 bg-white p-4 rounded-4 shadow-sm border">
+            <div>
+                <span class="badge bg-danger-subtle text-danger fw-semibold px-3 py-1 rounded-pill mb-2">
+                    <i class="bi bi-list-check me-1"></i> Patient Request History
+                </span>
+                <h2 class="fw-bold text-dark mb-1">My Blood Requests</h2>
+                <p class="text-muted small mb-0">
+                    All blood requests submitted by <strong>{{ patient.get_name }}</strong> (@{{ user.username }}).
+                </p>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{% url 'patient_make_request' %}" class="btn btn-danger fw-semibold shadow-sm">
+                    <i class="bi bi-plus-circle me-1"></i> New Blood Request
+                </a>
+                <a href="{% url 'patient_dashboard' %}" class="btn btn-outline-secondary">
+                    <i class="bi bi-speedometer2 me-1"></i> Dashboard
+                </a>
+            </div>
+        </div>
+
+        <!-- Summary Status Cards -->
+        <div class="row g-3 mb-4">
+            <div class="col-6 col-md-3">
+                <div class="card shadow-sm border-0 bg-white p-3 h-100">
+                    <div class="text-muted small fw-medium">Total Requests</div>
+                    <h3 class="fw-bold text-dark mb-0">{{ total_requests }}</h3>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="card shadow-sm border-0 bg-white p-3 h-100">
+                    <div class="text-muted small fw-medium">Pending</div>
+                    <h3 class="fw-bold text-warning-emphasis mb-0">{{ pending_count }}</h3>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="card shadow-sm border-0 bg-white p-3 h-100">
+                    <div class="text-muted small fw-medium">Approved</div>
+                    <h3 class="fw-bold text-success mb-0">{{ approved_count }}</h3>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="card shadow-sm border-0 bg-white p-3 h-100">
+                    <div class="text-muted small fw-medium">Rejected</div>
+                    <h3 class="fw-bold text-danger mb-0">{{ rejected_count }}</h3>
+                </div>
+            </div>
+        </div>
+
+        <!-- Requests Table -->
+        <div class="card shadow-sm border-0 bg-white">
+            <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
+                <h5 class="fw-bold mb-0 text-dark">
+                    <i class="bi bi-droplet-half text-danger me-2"></i>Submitted Blood Requests
+                </h5>
+                <span class="badge bg-light text-dark border">{{ total_requests }} record(s)</span>
+            </div>
+            <div class="card-body p-0">
+                {% if blood_requests %}
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="ps-4">Request ID</th>
+                                <th>Blood Group</th>
+                                <th>Units</th>
+                                <th>Date Requested</th>
+                                <th>Reason</th>
+                                <th class="pe-4">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for req in blood_requests %}
+                            <tr>
+                                <td class="ps-4 fw-semibold text-muted">#REQ-{{ req.id }}</td>
+                                <td>
+                                    <span class="badge bg-danger blood-badge">{{ req.bloodgroup }}</span>
+                                </td>
+                                <td class="fw-bold text-dark">{{ req.unit }} Unit(s)</td>
+                                <td class="text-muted small">
+                                    <i class="bi bi-calendar3 me-1"></i>{{ req.requested_at|date:"M d, Y H:i" }}
+                                </td>
+                                <td class="small text-dark">{{ req.reason }}</td>
+                                <td class="pe-4">
+                                    {% if req.status == 'Approved' %}
+                                        <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 rounded-pill">
+                                            <i class="bi bi-check-circle-fill me-1"></i>Approved
+                                        </span>
+                                    {% elif req.status == 'Rejected' %}
+                                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-3 py-2 rounded-pill">
+                                            <i class="bi bi-x-circle-fill me-1"></i>Rejected
+                                        </span>
+                                    {% else %}
+                                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-3 py-2 rounded-pill">
+                                            <i class="bi bi-hourglass-split me-1"></i>Pending
+                                        </span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="text-center p-5 text-muted">
+                    <i class="bi bi-inbox fs-1 d-block mb-2 opacity-50"></i>
+                    <p class="mb-3">You have not made any blood requests yet.</p>
+                    <a href="{% url 'patient_make_request' %}" class="btn btn-danger fw-semibold">
+                        <i class="bi bi-plus-circle me-1"></i> Request Blood Now
+                    </a>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

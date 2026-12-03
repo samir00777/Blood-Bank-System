@@ -73,11 +73,14 @@
                 </div>
 
                 <div class="d-flex flex-column flex-sm-row gap-2 pt-2">
-                    <a href="{% url 'patient_dashboard' %}" class="btn btn-danger btn-lg flex-fill fw-semibold shadow-sm">
-                        <i class="bi bi-speedometer2 me-2"></i>Back to Dashboard
+                    <a href="{% url 'patient_request_history' %}" class="btn btn-danger btn-lg flex-fill fw-semibold shadow-sm">
+                        <i class="bi bi-list-check me-2"></i>View My Requests
                     </a>
                     <a href="{% url 'patient_make_request' %}" class="btn btn-outline-danger btn-lg flex-fill fw-semibold">
                         <i class="bi bi-plus-circle me-2"></i>Submit Another Request
+                    </a>
+                    <a href="{% url 'patient_dashboard' %}" class="btn btn-outline-secondary btn-lg flex-fill fw-semibold">
+                        <i class="bi bi-speedometer2 me-2"></i>Dashboard
                     </a>
                 </div>
             </div>

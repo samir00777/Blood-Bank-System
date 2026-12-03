@@ -91,6 +91,11 @@
                             <i class="bi bi-droplet-fill me-1"></i>Request Blood
                         </a>
                     </li>
+                    <li class="nav-item">
+                        <a class="nav-link text-white" href="{% url 'patient_request_history' %}">
+                            <i class="bi bi-list-check me-1"></i>My Requests
+                        </a>
+                    </li>
                     {% endif %}
                 </ul>
 
@@ -119,6 +124,7 @@
                                 {% else %}
                                 <li><a class="dropdown-item" href="{% url 'patient_dashboard' %}"><i class="bi bi-speedometer2 me-2"></i>Patient Dashboard</a></li>
                                 <li><a class="dropdown-item" href="{% url 'patient_make_request' %}"><i class="bi bi-droplet-fill me-2 text-danger"></i>Request Blood</a></li>
+                                <li><a class="dropdown-item" href="{% url 'patient_request_history' %}"><i class="bi bi-list-check me-2 text-danger"></i>My Blood Requests</a></li>
                                 <li><hr class="dropdown-divider"></li>
                                 {% endif %}
                                 <li><a class="dropdown-item text-danger" href="{% url 'logout' %}"><i class="bi bi-box-arrow-right me-2"></i>Logout</a></li>

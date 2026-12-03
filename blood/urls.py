@@ -24,6 +24,7 @@ urlpatterns = [
     path('patient-dashboard/', views.patient_dashboard, name='patient_dashboard'),
     path('patient/request-blood/', views.patient_make_request, name='patient_make_request'),
     path('patient/request-blood/confirmation/<int:pk>/', views.patient_request_confirmation, name='patient_request_confirmation'),
+    path('patient/my-requests/', views.patient_request_history, name='patient_request_history'),
     
     # Patient Email OTP Authentication & Password Reset
     path('patient/request-otp/', views.patient_request_otp, name='patient_request_otp'),

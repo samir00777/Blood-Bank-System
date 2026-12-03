@@ -1114,6 +1114,98 @@ class BloodBankSystemTests(TestCase):
         self.client.login(username='navpatient', password='Password123!')
         pat_resp = self.client.get(reverse('home'))
         self.assertContains(pat_resp, reverse('patient_make_request'))
+        self.assertContains(pat_resp, reverse('patient_request_history'))
+
+    # =========================================================================
+    # Tasks 1-3 (Dec 03): Seed mock BloodRequests & Patient Blood Request List View
+    # =========================================================================
+    def test_seed_blood_requests_command_populates_mock_entries(self):
+        # Task 1: Management command creates mock BloodRequest entries with Pending/Approved/Rejected statuses
+        from io import StringIO
+        from django.core.management import call_command
+
+        out = StringIO()
+        call_command('seed_blood_requests', stdout=out)
+        self.assertGreaterEqual(BloodRequest.objects.count(), 4)
+        self.assertTrue(BloodRequest.objects.filter(status='Pending').exists())
+        self.assertTrue(BloodRequest.objects.filter(status='Approved').exists())
+        self.assertTrue(BloodRequest.objects.filter(status='Rejected').exists())
+
+        # Verify idempotent second invocation
+        count_after_first = BloodRequest.objects.count()
+        call_command('seed_blood_requests', stdout=out)
+        self.assertEqual(BloodRequest.objects.count(), count_after_first)
+
+    def test_patient_request_history_anonymous_and_non_patients_blocked(self):
+        # Task 2: Unauthenticated and non-patient users cannot view patient blood request history
+        url = reverse('patient_request_history')
+        anon_resp = self.client.get(url)
+        self.assertRedirects(anon_resp, f"{reverse('patient_login')}?next={url}")
+
+        donor_user = User.objects.create_user(username='histdonor', email='histdonor@example.com', password='Password123!')
+        Donor.objects.create(user=donor_user, bloodgroup='O+', address='1 Donor St', mobile='9876543210')
+        self.client.login(username='histdonor', password='Password123!')
+        self.assertRedirects(self.client.get(url), reverse('donor_dashboard'))
+
+        self.client.login(username='admin_test', password='testpassword123')
+        self.assertRedirects(self.client.get(url), reverse('stock_list'))
+
+    def test_patient_request_history_lists_only_logged_in_patient_requests(self):
+        # Task 2: Logged-in patient sees only their own blood requests, not other patients'
+        user_a = User.objects.create_user(username='histpat_a', email='pata@example.com', password='Password123!')
+        pat_a = Patient.objects.create(
+            user=user_a, age=25, bloodgroup='A+', disease='Anemia',
+            doctorname='Dr. A', mobile='9876543210', address='1 St'
+        )
+        user_b = User.objects.create_user(username='histpat_b', email='patb@example.com', password='Password123!')
+        pat_b = Patient.objects.create(
+            user=user_b, age=35, bloodgroup='AB-', disease='Surgery',
+            doctorname='Dr. B', mobile='9876543211', address='2 St'
+        )
+
+        BloodRequest.objects.create(patient=pat_a, age=25, bloodgroup='A+', reason='Pat A Own Request', unit=2, status='Pending')
+        BloodRequest.objects.create(patient=pat_b, age=35, bloodgroup='AB-', reason='Pat B Private Request', unit=4, status='Approved')
+
+        self.client.login(username='histpat_a', password='Password123!')
+        response = self.client.get(reverse('patient_request_history'))
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'blood/patient_request_history.html')
+        self.assertContains(response, 'Pat A Own Request')
+        self.assertNotContains(response, 'Pat B Private Request')
+
+    def test_patient_request_history_displays_bloodgroup_unit_date_and_statuses(self):
+        # Task 3: List displays bloodgroup, unit, date, and statuses (Pending, Approved, Rejected)
+        pat_user = User.objects.create_user(username='statpat', email='statpat@example.com', password='Password123!')
+        patient = Patient.objects.create(
+            user=pat_user, age=32, bloodgroup='O+', disease='Recovery',
+            doctorname='Dr. Care', mobile='9876543210', address='50 Ward St'
+        )
+        req1 = BloodRequest.objects.create(patient=patient, age=32, bloodgroup='O+', reason='Reason One', unit=2, status='Pending')
+        req2 = BloodRequest.objects.create(patient=patient, age=32, bloodgroup='A-', reason='Reason Two', unit=3, status='Approved')
+        req3 = BloodRequest.objects.create(patient=patient, age=32, bloodgroup='B+', reason='Reason Three', unit=1, status='Rejected')
+
+        self.client.login(username='statpat', password='Password123!')
+        response = self.client.get(reverse('patient_request_history'))
+        self.assertEqual(response.status_code, 200)
+
+        # Bloodgroup & units
+        self.assertContains(response, 'O+')
+        self.assertContains(response, '2 Unit(s)')
+        self.assertContains(response, 'A-')
+        self.assertContains(response, '3 Unit(s)')
+        self.assertContains(response, 'B+')
+        self.assertContains(response, '1 Unit(s)')
+
+        # Formatted date year present
+        self.assertContains(response, str(req1.requested_at.year))
+        self.assertContains(response, f'#REQ-{req1.id}')
+        self.assertContains(response, f'#REQ-{req2.id}')
+        self.assertContains(response, f'#REQ-{req3.id}')
+
+        # All 3 statuses rendered
+        self.assertContains(response, 'Pending')
+        self.assertContains(response, 'Approved')
+        self.assertContains(response, 'Rejected')
 
 
 

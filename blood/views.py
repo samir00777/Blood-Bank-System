@@ -640,6 +640,38 @@ def patient_request_confirmation(request, pk):
     })
 
 
+@login_required(login_url='patient_login')
+def patient_request_history(request):
+    """
+    Task 2 & 3:
+    - Task 2: List all blood requests made by the currently logged-in patient.
+    - Task 3: Display request details: bloodgroup, unit, date, and status (Pending/Approved/Rejected).
+    """
+    if not is_patient(request.user):
+        messages.error(request, 'Access denied. Only logged-in patients can view their blood requests.')
+        if is_admin(request.user):
+            return redirect('stock_list')
+        elif is_donor(request.user):
+            return redirect('donor_dashboard')
+        return redirect('home')
+
+    patient = getattr(request.user, 'patient_profile', None)
+    if not patient:
+        messages.warning(request, 'Patient profile details not found. Please complete your registration.')
+        return redirect('patient_register')
+
+    blood_requests = BloodRequest.objects.filter(patient=patient).order_by('-requested_at')
+    context = {
+        'patient': patient,
+        'blood_requests': blood_requests,
+        'total_requests': blood_requests.count(),
+        'pending_count': blood_requests.filter(status='Pending').count(),
+        'approved_count': blood_requests.filter(status='Approved').count(),
+        'rejected_count': blood_requests.filter(status='Rejected').count(),
+    }
+    return render(request, 'blood/patient_request_history.html', context)
+
+
 # ==========================================
 # Donor Authentication & Dashboard Views 
 # ==========================================
