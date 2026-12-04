@@ -96,6 +96,17 @@
                             <i class="bi bi-list-check me-1"></i>My Requests
                         </a>
                     </li>
+                    {% elif user.is_authenticated and user.donor_profile %}
+                    <li class="nav-item">
+                        <a class="nav-link text-white" href="{% url 'donor_dashboard' %}">
+                            <i class="bi bi-speedometer2 me-1"></i>Dashboard
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link text-white" href="{% url 'donor_donate_blood' %}">
+                            <i class="bi bi-heart-pulse-fill me-1"></i>Donate Blood
+                        </a>
+                    </li>
                     {% endif %}
                 </ul>
 
@@ -120,6 +131,7 @@
                                 <li><hr class="dropdown-divider"></li>
                                 {% elif user.donor_profile %}
                                 <li><a class="dropdown-item" href="{% url 'donor_dashboard' %}"><i class="bi bi-speedometer2 me-2"></i>Donor Dashboard</a></li>
+                                <li><a class="dropdown-item" href="{% url 'donor_donate_blood' %}"><i class="bi bi-heart-pulse-fill me-2 text-danger"></i>Donate Blood</a></li>
                                 <li><hr class="dropdown-divider"></li>
                                 {% else %}
                                 <li><a class="dropdown-item" href="{% url 'patient_dashboard' %}"><i class="bi bi-speedometer2 me-2"></i>Patient Dashboard</a></li>

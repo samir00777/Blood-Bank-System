@@ -2,11 +2,11 @@ from django.test import TestCase, Client
 from django.urls import reverse
 from django.core import mail
 from django.contrib.auth.models import User
-from blood.models import Stock, Patient, Donor, BloodRequest
+from blood.models import Stock, Patient, Donor, BloodRequest, BloodDonate
 from blood.forms import (
     DonorUserForm, DonorForm, PatientEmailOTPForm, OTPVerificationForm,
     PatientPasswordResetForm, DonorForgotPasswordForm,
-    DonorOTPVerificationForm, DonorPasswordResetForm, BloodRequestForm
+    DonorOTPVerificationForm, DonorPasswordResetForm, BloodRequestForm, DonationForm
 )
 
 
@@ -1126,7 +1126,7 @@ class BloodBankSystemTests(TestCase):
 
         out = StringIO()
         call_command('seed_blood_requests', stdout=out)
-        self.assertGreaterEqual(BloodRequest.objects.count(), 4)
+        self.assertGreaterEqual(BloodRequest.objects.count(), 7)
         self.assertTrue(BloodRequest.objects.filter(status='Pending').exists())
         self.assertTrue(BloodRequest.objects.filter(status='Approved').exists())
         self.assertTrue(BloodRequest.objects.filter(status='Rejected').exists())
@@ -1202,10 +1202,109 @@ class BloodBankSystemTests(TestCase):
         self.assertContains(response, f'#REQ-{req2.id}')
         self.assertContains(response, f'#REQ-{req3.id}')
 
-        # All 3 statuses rendered
+        # All 3 statuses rendered with Bootstrap color classes
         self.assertContains(response, 'Pending')
+        self.assertContains(response, 'bg-warning text-dark')
         self.assertContains(response, 'Approved')
+        self.assertContains(response, 'bg-success text-white')
         self.assertContains(response, 'Rejected')
+        self.assertContains(response, 'bg-danger text-white')
+
+    # =========================================================================
+    # Tasks 1-4 (Dec 04): Bootstrap Pagination, Status Color Codes, Donation Form
+    # =========================================================================
+    def test_patient_request_history_bootstrap_pagination(self):
+        # Task 1: Bootstrap-based pagination splits >5 requests across pages
+        pat_user = User.objects.create_user(username='pagepat', email='pagepat@example.com', password='Password123!')
+        patient = Patient.objects.create(
+            user=pat_user, age=29, bloodgroup='A+', disease='Surgery',
+            doctorname='Dr. Page', mobile='9876543210', address='1 Page Ave'
+        )
+        for idx in range(1, 8):
+            BloodRequest.objects.create(
+                patient=patient, age=29, bloodgroup='A+',
+                reason=f'Paginated Reason {idx}', unit=1, status='Pending'
+            )
+
+        self.client.login(username='pagepat', password='Password123!')
+
+        # Page 1 should show 5 items and Bootstrap pagination UI
+        page1 = self.client.get(reverse('patient_request_history'))
+        self.assertEqual(page1.status_code, 200)
+        self.assertEqual(len(page1.context['page_obj']), 5)
+        self.assertContains(page1, 'class="pagination')
+        self.assertContains(page1, '?page=2')
+        self.assertContains(page1, 'Page 1 of 2')
+
+        # Page 2 should show remaining 2 items
+        page2 = self.client.get(f"{reverse('patient_request_history')}?page=2")
+        self.assertEqual(page2.status_code, 200)
+        self.assertEqual(len(page2.context['page_obj']), 2)
+        self.assertContains(page2, 'Page 2 of 2')
+
+    def test_donation_form_fields_and_validation(self):
+        # Task 3: DonationForm exposes exact fields ['age', 'bloodgroup', 'disease', 'unit']
+        form = DonationForm()
+        self.assertEqual(list(form.fields.keys()), ['age', 'bloodgroup', 'disease', 'unit'])
+
+        valid_form = DonationForm(data={
+            'age': 26,
+            'bloodgroup': 'O+',
+            'disease': 'Nothing',
+            'unit': 2,
+        })
+        self.assertTrue(valid_form.is_valid())
+
+        invalid_form = DonationForm(data={
+            'age': 16, # Under 18
+            'bloodgroup': 'O+',
+            'disease': '   ', # Blank
+            'unit': 15, # Over 10
+        })
+        self.assertFalse(invalid_form.is_valid())
+        self.assertIn('age', invalid_form.errors)
+        self.assertIn('disease', invalid_form.errors)
+        self.assertIn('unit', invalid_form.errors)
+
+    def test_donor_donate_blood_view_authenticated_donor_only(self):
+        # Task 3: Donation view restricted to logged-in donors and persists BloodDonate record
+        donate_url = reverse('donor_donate_blood')
+        anon_resp = self.client.get(donate_url)
+        self.assertRedirects(anon_resp, f"{reverse('donor_login')}?next={donate_url}")
+
+        # Logged-in patient is blocked
+        pat_user = User.objects.create_user(username='don_pat_blk', email='dpb@example.com', password='Password123!')
+        Patient.objects.create(
+            user=pat_user, age=28, bloodgroup='B+', disease='None',
+            doctorname='Dr. X', mobile='9876543210', address='1 St'
+        )
+        self.client.login(username='don_pat_blk', password='Password123!')
+        self.assertRedirects(self.client.get(donate_url), reverse('patient_dashboard'))
+
+        # Logged-in donor renders form and saves BloodDonate entry
+        donor_user = User.objects.create_user(username='gooddonor', email='gd@example.com', password='Password123!')
+        donor = Donor.objects.create(user=donor_user, bloodgroup='AB-', address='7 Donate St', mobile='9876543210')
+        self.client.login(username='gooddonor', password='Password123!')
+
+        get_resp = self.client.get(donate_url)
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertTemplateUsed(get_resp, 'blood/donor_donate_blood.html')
+
+        post_resp = self.client.post(donate_url, {
+            'age': 30,
+            'bloodgroup': 'AB-',
+            'disease': 'Nothing',
+            'unit': 2,
+        })
+        self.assertRedirects(post_resp, donate_url)
+
+        saved_donation = BloodDonate.objects.filter(donor=donor).first()
+        self.assertIsNotNone(saved_donation)
+        self.assertEqual(saved_donation.age, 30)
+        self.assertEqual(saved_donation.bloodgroup, 'AB-')
+        self.assertEqual(saved_donation.disease, 'Nothing')
+        self.assertEqual(saved_donation.unit, 2)
+        self.assertEqual(saved_donation.status, 'Pending')
 
 
 

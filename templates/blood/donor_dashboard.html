@@ -22,6 +22,9 @@
                 <p class="text-muted small mb-0">Your donor profile, donation potential, and blood bank inventory status.</p>
             </div>
             <div class="d-flex gap-2">
+                <a href="{% url 'donor_donate_blood' %}" class="btn btn-outline-danger fw-semibold">
+                    <i class="bi bi-heart-pulse-fill me-1"></i> Donate Blood
+                </a>
                 <a href="{% url 'home' %}" class="btn btn-outline-secondary">
                     <i class="bi bi-house me-1"></i> Home
                 </a>

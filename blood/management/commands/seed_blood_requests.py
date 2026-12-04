@@ -70,6 +70,27 @@ class Command(BaseCommand):
                 'unit': 2,
                 'status': 'Pending',
             },
+            {
+                'age': patient.age,
+                'bloodgroup': 'O-',
+                'reason': 'ICU trauma emergency unit',
+                'unit': 4,
+                'status': 'Approved',
+            },
+            {
+                'age': patient.age,
+                'bloodgroup': 'A-',
+                'reason': 'Scheduled orthopedic procedure',
+                'unit': 2,
+                'status': 'Pending',
+            },
+            {
+                'age': patient.age,
+                'bloodgroup': 'B+',
+                'reason': 'Duplicate pre-admission request',
+                'unit': 1,
+                'status': 'Rejected',
+            },
         ]
 
         created_count = 0

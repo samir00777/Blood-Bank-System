@@ -90,15 +90,15 @@
                                 <td class="small text-dark">{{ req.reason }}</td>
                                 <td class="pe-4">
                                     {% if req.status == 'Approved' %}
-                                        <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 rounded-pill">
+                                        <span class="badge bg-success text-white px-3 py-2 rounded-pill shadow-sm">
                                             <i class="bi bi-check-circle-fill me-1"></i>Approved
                                         </span>
                                     {% elif req.status == 'Rejected' %}
-                                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-3 py-2 rounded-pill">
+                                        <span class="badge bg-danger text-white px-3 py-2 rounded-pill shadow-sm">
                                             <i class="bi bi-x-circle-fill me-1"></i>Rejected
                                         </span>
                                     {% else %}
-                                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-3 py-2 rounded-pill">
+                                        <span class="badge bg-warning text-dark px-3 py-2 rounded-pill shadow-sm">
                                             <i class="bi bi-hourglass-split me-1"></i>Pending
                                         </span>
                                     {% endif %}
@@ -108,6 +108,53 @@
                         </tbody>
                     </table>
                 </div>
+
+                {% if page_obj.has_other_pages %}
+                <div class="d-flex flex-column flex-sm-row justify-content-between align-items-center px-4 py-3 border-top bg-light">
+                    <div class="text-muted small mb-2 mb-sm-0">
+                        Showing <strong>{{ page_obj.start_index }}</strong>–<strong>{{ page_obj.end_index }}</strong> of <strong>{{ total_requests }}</strong> requests (Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }})
+                    </div>
+                    <nav aria-label="Blood requests pagination">
+                        <ul class="pagination pagination-sm mb-0">
+                            {% if page_obj.has_previous %}
+                                <li class="page-item">
+                                    <a class="page-link text-danger" href="?page={{ page_obj.previous_page_number }}" aria-label="Previous">
+                                        <span aria-hidden="true">&laquo; Previous</span>
+                                    </a>
+                                </li>
+                            {% else %}
+                                <li class="page-item disabled">
+                                    <span class="page-link">&laquo; Previous</span>
+                                </li>
+                            {% endif %}
+
+                            {% for num in page_obj.paginator.page_range %}
+                                {% if page_obj.number == num %}
+                                    <li class="page-item active" aria-current="page">
+                                        <span class="page-link bg-danger border-danger">{{ num }}</span>
+                                    </li>
+                                {% else %}
+                                    <li class="page-item">
+                                        <a class="page-link text-danger" href="?page={{ num }}">{{ num }}</a>
+                                    </li>
+                                {% endif %}
+                            {% endfor %}
+
+                            {% if page_obj.has_next %}
+                                <li class="page-item">
+                                    <a class="page-link text-danger" href="?page={{ page_obj.next_page_number }}" aria-label="Next">
+                                        <span aria-hidden="true">Next &raquo;</span>
+                                    </a>
+                                </li>
+                            {% else %}
+                                <li class="page-item disabled">
+                                    <span class="page-link">Next &raquo;</span>
+                                </li>
+                            {% endif %}
+                        </ul>
+                    </nav>
+                </div>
+                {% endif %}
                 {% else %}
                 <div class="text-center p-5 text-muted">
                     <i class="bi bi-inbox fs-1 d-block mb-2 opacity-50"></i>

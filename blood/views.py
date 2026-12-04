@@ -2,6 +2,7 @@ import random
 import time
 from django.conf import settings
 from django.core.mail import send_mail
+from django.core.paginator import Paginator
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
@@ -13,12 +14,12 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Sum
 
-from .models import Stock, Patient, Donor, BloodRequest, BLOOD_GROUP_CHOICES
+from .models import Stock, Patient, Donor, BloodRequest, BloodDonate, BLOOD_GROUP_CHOICES
 from .forms import (
     StockForm, PatientUserForm, PatientForm, DonorUserForm, DonorForm,
     PatientEmailOTPForm, OTPVerificationForm, PatientPasswordResetForm,
     DonorForgotPasswordForm, DonorOTPVerificationForm, DonorPasswordResetForm,
-    BloodRequestForm
+    BloodRequestForm, DonationForm
 )
 
 
@@ -661,9 +662,14 @@ def patient_request_history(request):
         return redirect('patient_register')
 
     blood_requests = BloodRequest.objects.filter(patient=patient).order_by('-requested_at')
+    paginator = Paginator(blood_requests, 5)
+    page_number = request.GET.get('page')
+    page_obj = paginator.get_page(page_number)
+
     context = {
         'patient': patient,
-        'blood_requests': blood_requests,
+        'blood_requests': page_obj,
+        'page_obj': page_obj,
         'total_requests': blood_requests.count(),
         'pending_count': blood_requests.filter(status='Pending').count(),
         'approved_count': blood_requests.filter(status='Approved').count(),
@@ -942,6 +948,54 @@ def donor_dashboard(request):
         'session_role': request.session.get('role', 'donor'),
     }
     return render(request, 'blood/donor_dashboard.html', context)
+
+
+@login_required(login_url='donor_login')
+def donor_donate_blood(request):
+    """
+    Task 3: Donation form view with fields: age, bloodgroup, disease, unit.
+    - Accessible only to authenticated donors.
+    - Validates and saves BloodDonate records linked to the logged-in donor.
+    """
+    if not is_donor(request.user):
+        messages.error(request, 'Access denied. Only logged-in donors can submit a blood donation.')
+        if is_admin(request.user):
+            return redirect('stock_list')
+        elif is_patient(request.user):
+            return redirect('patient_dashboard')
+        return redirect('home')
+
+    donor = getattr(request.user, 'donor_profile', None)
+    if not donor:
+        messages.warning(request, 'Donor profile details not found. Please complete your registration.')
+        return redirect('donor_register')
+
+    if request.method == 'POST':
+        form = DonationForm(request.POST)
+        if form.is_valid():
+            donation = form.save(commit=False)
+            donation.donor = donor
+            donation.status = 'Pending'
+            donation.save()
+            messages.success(
+                request,
+                f'Thank you! Your donation offer of {donation.unit} unit(s) ({donation.bloodgroup}) has been submitted.'
+            )
+            return redirect('donor_donate_blood')
+        else:
+            messages.error(request, 'Please correct the errors in the donation form.')
+    else:
+        form = DonationForm(initial={
+            'bloodgroup': donor.bloodgroup,
+            'disease': 'Nothing',
+        })
+
+    donations = donor.donations.all()
+    return render(request, 'blood/donor_donate_blood.html', {
+        'form': form,
+        'donor': donor,
+        'donations': donations,
+    })
 
 
 

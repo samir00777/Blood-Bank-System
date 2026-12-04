@@ -3,7 +3,7 @@ from django import forms
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from .models import Stock, Patient, Donor, BloodRequest, BLOOD_GROUP_CHOICES
+from .models import Stock, Patient, Donor, BloodRequest, BloodDonate, BLOOD_GROUP_CHOICES
 
 
 class StockForm(forms.ModelForm):
@@ -396,6 +396,64 @@ class BloodRequestForm(forms.ModelForm):
         unit = self.cleaned_data.get('unit')
         if unit is None or unit < 1 or unit > 50:
             raise forms.ValidationError('Please request between 1 and 50 units of blood.')
+        return unit
+
+
+class DonationForm(forms.ModelForm):
+    """
+    Task 3: Create a donation form with fields: age, bloodgroup, disease, unit.
+    """
+    class Meta:
+        model = BloodDonate
+        fields = ['age', 'bloodgroup', 'disease', 'unit']
+        widgets = {
+            'age': forms.NumberInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'Donor Age (18-65)',
+                'min': '18',
+                'max': '65',
+                'required': 'required',
+            }),
+            'bloodgroup': forms.Select(attrs={
+                'class': 'form-select',
+                'required': 'required',
+            }),
+            'disease': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'Any disease / medical condition (or "Nothing")',
+                'required': 'required',
+            }),
+            'unit': forms.NumberInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'Units to donate (e.g. 1)',
+                'min': '1',
+                'max': '10',
+                'required': 'required',
+            }),
+        }
+        labels = {
+            'age': 'Donor Age',
+            'bloodgroup': 'Blood Group',
+            'disease': 'Disease / Medical Condition',
+            'unit': 'Units to Donate',
+        }
+
+    def clean_age(self):
+        age = self.cleaned_data.get('age')
+        if age is None or age < 18 or age > 65:
+            raise forms.ValidationError('Eligible donor age must be between 18 and 65 years.')
+        return age
+
+    def clean_disease(self):
+        disease = self.cleaned_data.get('disease', '').strip()
+        if not disease:
+            raise forms.ValidationError('Please specify any disease or enter "Nothing".')
+        return disease
+
+    def clean_unit(self):
+        unit = self.cleaned_data.get('unit')
+        if unit is None or unit < 1 or unit > 10:
+            raise forms.ValidationError('Please enter a valid donation quantity between 1 and 10 units.')
         return unit
 
 

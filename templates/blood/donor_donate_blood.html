@@ -1,0 +1,162 @@
+{% extends 'base.html' %}
+
+{% block title %}Donate Blood - Blood Bank System{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-10">
+        <!-- Header Banner -->
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-3 bg-white p-4 rounded-4 shadow-sm border">
+            <div>
+                <span class="badge bg-danger-subtle text-danger fw-semibold px-3 py-1 rounded-pill mb-2">
+                    <i class="bi bi-heart-pulse-fill me-1"></i> Donor Portal
+                </span>
+                <h2 class="fw-bold text-dark mb-1">Donate Blood</h2>
+                <p class="text-muted small mb-0">
+                    Submit a blood donation offer as <strong>{{ donor.get_name }}</strong> (@{{ user.username }}).
+                </p>
+            </div>
+            <div>
+                <a href="{% url 'donor_dashboard' %}" class="btn btn-outline-secondary">
+                    <i class="bi bi-arrow-left me-1"></i> Back to Dashboard
+                </a>
+            </div>
+        </div>
+
+        <div class="row g-4">
+            <!-- Donation Form -->
+            <div class="col-lg-6">
+                <div class="card shadow-sm border-0 bg-white">
+                    <div class="card-header bg-danger text-white py-3">
+                        <h5 class="fw-bold mb-0">
+                            <i class="bi bi-droplet-fill me-2"></i>Blood Donation Form
+                        </h5>
+                    </div>
+                    <div class="card-body p-4">
+                        <form method="POST" novalidate>
+                            {% csrf_token %}
+
+                            {% if form.non_field_errors %}
+                                <div class="alert alert-danger shadow-sm py-2 mb-3 small" role="alert">
+                                    {% for error in form.non_field_errors %}
+                                        <div><i class="bi bi-exclamation-triangle-fill me-1"></i>{{ error }}</div>
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
+
+                            <div class="row g-3">
+                                <div class="col-sm-6">
+                                    <label for="{{ form.age.id_for_label }}" class="form-label fw-semibold">
+                                        {{ form.age.label }} <span class="text-danger">*</span>
+                                    </label>
+                                    {{ form.age }}
+                                    {% if form.age.errors %}
+                                        <div class="text-danger small mt-1">
+                                            <i class="bi bi-exclamation-circle me-1"></i>{{ form.age.errors.0 }}
+                                        </div>
+                                    {% endif %}
+                                </div>
+
+                                <div class="col-sm-6">
+                                    <label for="{{ form.bloodgroup.id_for_label }}" class="form-label fw-semibold">
+                                        {{ form.bloodgroup.label }} <span class="text-danger">*</span>
+                                    </label>
+                                    {{ form.bloodgroup }}
+                                    {% if form.bloodgroup.errors %}
+                                        <div class="text-danger small mt-1">
+                                            <i class="bi bi-exclamation-circle me-1"></i>{{ form.bloodgroup.errors.0 }}
+                                        </div>
+                                    {% endif %}
+                                </div>
+
+                                <div class="col-12">
+                                    <label for="{{ form.disease.id_for_label }}" class="form-label fw-semibold">
+                                        {{ form.disease.label }} <span class="text-danger">*</span>
+                                    </label>
+                                    {{ form.disease }}
+                                    {% if form.disease.errors %}
+                                        <div class="text-danger small mt-1">
+                                            <i class="bi bi-exclamation-circle me-1"></i>{{ form.disease.errors.0 }}
+                                        </div>
+                                    {% else %}
+                                        <div class="form-text small text-muted">Enter "Nothing" if you have no medical conditions.</div>
+                                    {% endif %}
+                                </div>
+
+                                <div class="col-12">
+                                    <label for="{{ form.unit.id_for_label }}" class="form-label fw-semibold">
+                                        {{ form.unit.label }} <span class="text-danger">*</span>
+                                    </label>
+                                    {{ form.unit }}
+                                    {% if form.unit.errors %}
+                                        <div class="text-danger small mt-1">
+                                            <i class="bi bi-exclamation-circle me-1"></i>{{ form.unit.errors.0 }}
+                                        </div>
+                                    {% endif %}
+                                </div>
+                            </div>
+
+                            <button type="submit" class="btn btn-danger btn-lg w-100 fw-semibold shadow-sm mt-4">
+                                <i class="bi bi-heart-fill me-2"></i>Submit Blood Donation
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Donation History -->
+            <div class="col-lg-6">
+                <div class="card shadow-sm border-0 bg-white h-100">
+                    <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
+                        <h5 class="fw-bold mb-0 text-dark">
+                            <i class="bi bi-clock-history text-danger me-2"></i>Your Donations
+                        </h5>
+                        <span class="badge bg-light text-dark border">{{ donations|length }} total</span>
+                    </div>
+                    <div class="card-body p-0">
+                        {% if donations %}
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th class="ps-3">Group</th>
+                                        <th>Units</th>
+                                        <th>Age</th>
+                                        <th>Disease</th>
+                                        <th class="pe-3">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for d in donations %}
+                                    <tr>
+                                        <td class="ps-3"><span class="badge bg-danger">{{ d.bloodgroup }}</span></td>
+                                        <td class="fw-semibold">{{ d.unit }}</td>
+                                        <td>{{ d.age }}</td>
+                                        <td class="small text-muted">{{ d.disease }}</td>
+                                        <td class="pe-3">
+                                            {% if d.status == 'Approved' %}
+                                                <span class="badge bg-success text-white">Approved</span>
+                                            {% elif d.status == 'Rejected' %}
+                                                <span class="badge bg-danger text-white">Rejected</span>
+                                            {% else %}
+                                                <span class="badge bg-warning text-dark">Pending</span>
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        {% else %}
+                        <div class="text-center p-5 text-muted">
+                            <i class="bi bi-heart fs-1 d-block mb-2 opacity-50"></i>
+                            <p class="mb-0">No donations submitted yet.</p>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

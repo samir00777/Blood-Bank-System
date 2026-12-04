@@ -12,6 +12,12 @@ BLOOD_GROUP_CHOICES = [
     ('O-', 'O-'),
 ]
 
+REQUEST_STATUS_CHOICES = [
+    ('Pending', 'Pending'),
+    ('Approved', 'Approved'),
+    ('Rejected', 'Rejected'),
+]
+
 
 class Stock(models.Model):
     """
@@ -90,11 +96,7 @@ class BloodRequest(models.Model):
     Task 2: BloodRequest model capturing patient blood requests
     (fields: age, bloodgroup, reason, unit).
     """
-    STATUS_CHOICES = [
-        ('Pending', 'Pending'),
-        ('Approved', 'Approved'),
-        ('Rejected', 'Rejected'),
-    ]
+    STATUS_CHOICES = REQUEST_STATUS_CHOICES
 
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name='blood_requests', null=True, blank=True)
     age = models.PositiveIntegerField()
@@ -114,5 +116,32 @@ class BloodRequest(models.Model):
     def __str__(self):
         requester = self.patient.get_name if self.patient else 'Patient'
         return f"{requester} - {self.bloodgroup} ({self.unit} Units) [{self.status}]"
+
+
+class BloodDonate(models.Model):
+    """
+    Task 3: BloodDonate model storing donor blood donation submissions
+    (fields: age, bloodgroup, disease, unit).
+    """
+    STATUS_CHOICES = REQUEST_STATUS_CHOICES
+
+    donor = models.ForeignKey(Donor, on_delete=models.CASCADE, related_name='donations', null=True, blank=True)
+    age = models.PositiveIntegerField()
+    bloodgroup = models.CharField(max_length=10, choices=BLOOD_GROUP_CHOICES)
+    disease = models.CharField(max_length=200, default='Nothing')
+    unit = models.PositiveIntegerField(default=1)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='Pending')
+    donated_at = models.DateTimeField(auto_now_add=True)
+
+    objects = models.Manager()
+
+    class Meta:
+        ordering = ['-donated_at']
+        verbose_name = 'Blood Donation'
+        verbose_name_plural = 'Blood Donations'
+
+    def __str__(self):
+        donor_name = self.donor.get_name if self.donor else 'Donor'
+        return f"{donor_name} - {self.bloodgroup} ({self.unit} Units) [{self.status}]"
 
 
